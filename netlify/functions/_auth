@@ -1,0 +1,42 @@
+// Verifica que la petición venga de un usuario logueado Y autorizado.
+const SUPABASE_URL = "https://tfatwczcufvmthuolfjv.supabase.co";
+const ANON = process.env.SUPABASE_ANON_KEY || "sb_publishable_-S2VtEoXw1lbuSXROU4_jw_Q2JDABWP";
+const ALLOWED = (process.env.ALLOWED_EMAILS || "maolin503@gmail.com,ramiro.olbina@gmail.com")
+  .split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+const ORIGINS = ["https://curamanage.netlify.app", "https://app.curamanage.com", "https://curamanage.com"];
+
+function cors(event) {
+  const o = (event.headers && (event.headers.origin || event.headers.Origin)) || "";
+  return {
+    "Access-Control-Allow-Origin": ORIGINS.includes(o) ? o : ORIGINS[0],
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+  };
+}
+
+async function requireUser(event) {
+  const h = event.headers || {};
+  const auth = h.authorization || h.Authorization || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  if (!token) return null;
+  try {
+    const r = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: ANON, Authorization: `Bearer ${token}` } });
+    if (!r.ok) return null;
+    const u = await r.json();
+    const email = (u.email || "").toLowerCase();
+    return u.email_confirmed_at || u.confirmed_at ? (ALLOWED.includes(email) ? u : null) : null;
+  } catch { return null; }
+}
+
+// Devuelve una respuesta de rechazo, o null si todo está bien.
+async function guard(event) {
+  const headers = { ...cors(event), "Content-Type": "application/json" };
+  if (event.httpMethod === "OPTIONS") return { statusCode: 204, headers, body: "" };
+  if (event.httpMethod !== "POST") return { statusCode: 405, headers, body: JSON.stringify({ error: "Método no permitido" }) };
+  if ((event.body || "").length > 12_000_000) return { statusCode: 413, headers, body: JSON.stringify({ error: "Demasiado grande" }) };
+  const user = await requireUser(event);
+  if (!user) return { statusCode: 401, headers, body: JSON.stringify({ error: "No autorizado" }) };
+  return null;
+}
+module.exports = { guard, cors };
