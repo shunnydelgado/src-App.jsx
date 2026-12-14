@@ -1,12 +1,9 @@
+const { guard, cors } = require("./_auth");
+
 exports.handler = async function(event) {
+  const denied = await guard(event);
+  if (denied) return denied;
   try {
-    if (event.httpMethod === "OPTIONS") {
-      return {
-        statusCode: 200,
-        headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type" },
-        body: "",
-      };
-    }
 
     const geminiKey = process.env.GEMINI_API_KEY;
     const visionKey = process.env.GOOGLE_VISION_KEY;
@@ -69,7 +66,7 @@ exports.handler = async function(event) {
             console.log("Direct entities result:", JSON.stringify(parsed));
             return {
               statusCode: 200,
-              headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+              headers: { "Content-Type": "application/json", ...cors(event) },
               body: JSON.stringify({ content: [{ text: JSON.stringify(parsed) }] }),
             };
           }
@@ -104,7 +101,7 @@ exports.handler = async function(event) {
       if (!extractedText || extractedText.length < 5) {
         return {
           statusCode: 200,
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+          headers: { "Content-Type": "application/json", ...cors(event) },
           body: JSON.stringify({ content: [{ text: '{"error":"No se pudo leer el documento"}' }] }),
         };
       }
@@ -135,7 +132,7 @@ ${extractedText}` }]
       console.log("Final parsed result:", result);
       return {
         statusCode: 200,
-        headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+        headers: { "Content-Type": "application/json", ...cors(event) },
         body: JSON.stringify({ content: [{ text: result }] }),
       };
     }
@@ -168,13 +165,13 @@ ${extractedText}` }]
     const data = await response.json();
     if (data.error) return {
       statusCode: 200,
-      headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+      headers: { "Content-Type": "application/json", ...cors(event) },
       body: JSON.stringify({ content: [{ text: `Error: ${data.error.message}` }] })
     };
     const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "No se pudo obtener respuesta.";
     return {
       statusCode: 200,
-      headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+      headers: { "Content-Type": "application/json", ...cors(event) },
       body: JSON.stringify({ content: [{ text }] })
     };
 
@@ -182,7 +179,7 @@ ${extractedText}` }]
     console.log("Error:", err.message);
     return {
       statusCode: 500,
-      headers: { "Access-Control-Allow-Origin": "*" },
+      headers: { ...cors(event) },
       body: JSON.stringify({ content: [{ text: "Error: " + err.message }] })
     };
   }
