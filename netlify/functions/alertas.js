@@ -1,5 +1,5 @@
 const SUPABASE_URL = "https://tfatwczcufvmthuolfjv.supabase.co";
-const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY || "sb_publishable_-S2VtEoXw1lbuSXROU4_jw_Q2JDABWP";
+const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY;
 const RESEND_KEY = process.env.RESEND_API_KEY;
 
 const RECIPIENTS = [
@@ -21,6 +21,8 @@ function diffDays(dateStr) {
   return Math.round((d - today) / 86400000);
 }
 
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+
 function waLink(phone, message) {
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
 }
@@ -32,8 +34,8 @@ function buildEmailHTML(titulo, alertas, color, recipientName, recipientWa) {
     return `
     <tr>
       <td style="padding:14px 16px;border-bottom:1px solid #f0f0f0">
-        <div style="font-weight:600;color:#1a1a1a;margin-bottom:4px">${a.cliente}</div>
-        <div style="font-size:13px;color:#555;line-height:1.5;margin-bottom:10px">${a.mensaje}</div>
+        <div style="font-weight:600;color:#1a1a1a;margin-bottom:4px">${esc(a.cliente)}</div>
+        <div style="font-size:13px;color:#555;line-height:1.5;margin-bottom:10px">${esc(a.mensaje)}</div>
         <a href="${waUrl}" style="display:inline-block;background:#25D366;color:#fff;text-decoration:none;padding:6px 14px;border-radius:20px;font-size:12px;font-weight:600">
           💬 Abrir en WhatsApp
         </a>
@@ -109,6 +111,13 @@ async function broadcastEmail(subject, alertas, titulo, color) {
 }
 
 exports.handler = async function(event) {
+  // Solo el cron de Netlify (cuerpo con next_run) o quien tenga el secreto puede ejecutarla.
+  const h = event.headers || {};
+  let scheduled = false;
+  try { scheduled = !!JSON.parse(event.body || "{}").next_run; } catch {}
+  const secretOk = process.env.ALERT_SECRET && (h["x-alert-secret"] === process.env.ALERT_SECRET);
+  if (!scheduled && !secretOk) return { statusCode: 403, body: "Forbidden" };
+  if (!SUPABASE_KEY) return { statusCode: 500, body: "Falta SUPABASE_SERVICE_KEY" };
   try {
     console.log("Daily alerts — " + new Date().toISOString());
 
@@ -124,6 +133,7 @@ exports.handler = async function(event) {
     const alertasCopy = [];
     const alertasAprobacion = [];
     const alertasOB = [];
+    const alertasRenovacion = [];
 
     for (const c of clients) {
       if (c.status === "rechazado") continue;
@@ -160,6 +170,19 @@ exports.handler = async function(event) {
         }
       }
 
+      // RENEWAL — 4 months (120 days) before expiry
+      if (c.expiry && c.status === "aprobado") {
+        const daysToExpiry = diffDays(c.expiry);
+        if (daysToExpiry !== null && daysToExpiry <= 120 && daysToExpiry > 0) {
+          alertasRenovacion.push({
+            cliente: `${c.name} (${c.client_id})`,
+            mensaje: `⚠️ Permiso vence en ${daysToExpiry} día(s). Fecha: ${formatDate(c.expiry)}. Iniciar proceso de renovación.`,
+            etiqueta: daysToExpiry <= 30 ? `${daysToExpiry}d URGENTE` : `${daysToExpiry}d`,
+            urgente: daysToExpiry <= 30,
+          });
+        }
+      }
+
       // OB — día 14 de cada mes
       if (c.declaracion_ob && dayOfMonth === 14) {
         alertasOB.push({
@@ -182,9 +205,12 @@ exports.handler = async function(event) {
     if (alertasOB.length > 0)
       await broadcastEmail("CuraManage — Declaraciones OB del mes", alertasOB, "📊 Declaraciones OB — Día 14", "#f59e0b");
 
+    if (alertasRenovacion.length > 0)
+      await broadcastEmail("CuraManage — Renovación de permisos", alertasRenovacion, "🔄 Permisos por vencer — Renovar", "#ef4444");
+
     return {
       statusCode: 200,
-      body: JSON.stringify({ copy: alertasCopy.length, aprobacion: alertasAprobacion.length, ob: alertasOB.length }),
+      body: JSON.stringify({ copy: alertasCopy.length, aprobacion: alertasAprobacion.length, ob: alertasOB.length, renovacion: alertasRenovacion.length }),
     };
 
   } catch(err) {
