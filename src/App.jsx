@@ -96,7 +96,10 @@ async function uploadPhoto(file, clientId) {
   return urlData.publicUrl;
 }
 
-function exportToPDF(client) {
+const escH=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function exportToPDF(rawClient) {
+  const client=Object.fromEntries(Object.entries(rawClient).map(([k,v])=>[k,typeof v==="string"?escH(v):v]));
+  client.documents=rawClient.documents||[];
   const debt=(client.total||0)-(client.paid||0);
   const docs=client.documents||[];
   const required=REQUIRED_DOCS[client.type]||[];
@@ -332,7 +335,7 @@ export default function CuraManage() {
         const ab=await file.arrayBuffer(); const bytes=new Uint8Array(ab);
         let bin=""; for(let i=0;i<bytes.byteLength;i+=8192) bin+=String.fromCharCode(...bytes.subarray(i,i+8192));
         const b64=btoa(bin);
-        const res=await fetch("/.netlify/functions/openai",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"passport_scan",image:b64,isPDF:true})});
+        const res=await fetch("/.netlify/functions/openai",{method:"POST",headers:{"Content-Type":"application/json","Authorization":`Bearer ${accessToken}`},body:JSON.stringify({mode:"passport_scan",image:b64,isPDF:true})});
         const data=await res.json(); const raw=data.content?.[0]?.text||"{}";
         let parsed={}; try{const m=raw.replace(/```json|```/g,"").trim().match(/\{[\s\S]*\}/);if(m)parsed=JSON.parse(m[0]);}catch{}
         if(!parsed.name&&!parsed.passport) throw new Error("No se pudieron extraer datos.");
@@ -350,7 +353,7 @@ export default function CuraManage() {
     if(!passportPreview) return; setScanStep("scanning");
     try{
       const compressed=await compressImage(passportPreview,800,0.65);
-      const res=await fetch("/.netlify/functions/openai",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"passport_scan",image:compressed})});
+      const res=await fetch("/.netlify/functions/openai",{method:"POST",headers:{"Content-Type":"application/json","Authorization":`Bearer ${accessToken}`},body:JSON.stringify({mode:"passport_scan",image:compressed})});
       const data=await res.json(); const raw=data.content?.[0]?.text||"{}";
       let parsed={}; try{const m=raw.replace(/```json|```/g,"").trim().match(/\{[\s\S]*\}/);if(m)parsed=JSON.parse(m[0]);}catch{}
       if(!parsed.name&&!parsed.passport) throw new Error("No se pudieron extraer datos.");
@@ -374,7 +377,7 @@ export default function CuraManage() {
     try {
       const res = await fetch("/.netlify/functions/openai", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${accessToken}` },
         body: JSON.stringify({ mode: "migration_check", client, programa }),
       });
       const data = await res.json();
@@ -433,7 +436,7 @@ export default function CuraManage() {
     const msg={role:"user",content:text};
     setAiMsgs(p=>[...p,msg]);setAiInput("");setAiLoading(true);
     try{
-      const res=await fetch("/.netlify/functions/claude",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({system:buildSP(),max_tokens:1000,messages:[...aiMsgs,msg].slice(-16)})});
+      const res=await fetch("/.netlify/functions/claude",{method:"POST",headers:{"Content-Type":"application/json","Authorization":`Bearer ${accessToken}`},body:JSON.stringify({system:buildSP(),max_tokens:1000,messages:[...aiMsgs,msg].slice(-16)})});
       const data=await res.json(); let reply=data.content?.[0]?.text||"Error.";
       const m=reply.match(/\[ACTION:(\{.*?\})\]/);
       if(m){try{const a=JSON.parse(m[1]);reply=reply.replace(/\[ACTION:\{.*?\}\]/,"").trim();setPendingAction(a);}catch{}}
