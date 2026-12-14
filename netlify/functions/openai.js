@@ -99,10 +99,11 @@ async function callOpenAI(messages, maxTokens=1500, jsonMode=false) {
   return data.choices[0].message.content;
 }
 
+const { guard, cors } = require("./_auth");
+
 exports.handler = async function(event) {
-  if(event.httpMethod === "OPTIONS") {
-    return { statusCode:200, headers:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type"}, body:"" };
-  }
+  const denied = await guard(event);
+  if (denied) return denied;
 
   try {
     const body = JSON.parse(event.body || "{}");
@@ -158,7 +159,7 @@ exports.handler = async function(event) {
       const cleaned = result.replace(/```json|```/g, "").trim();
       return {
         statusCode: 200,
-        headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+        headers: { "Content-Type": "application/json", ...cors(event) },
         body: JSON.stringify({ content: [{ text: cleaned }] }),
       };
     }
@@ -172,7 +173,7 @@ exports.handler = async function(event) {
       if(!reqs) {
         return {
           statusCode: 200,
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+          headers: { "Content-Type": "application/json", ...cors(event) },
           body: JSON.stringify({ content: [{ text: JSON.stringify({ error: "Programa no encontrado" }) }] }),
         };
       }
@@ -239,7 +240,7 @@ Devuelve este JSON:
 
       return {
         statusCode: 200,
-        headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+        headers: { "Content-Type": "application/json", ...cors(event) },
         body: JSON.stringify({ content: [{ text: cleaned }] }),
       };
     }
@@ -253,14 +254,14 @@ Devuelve este JSON:
       const result = await callOpenAI(messages, body.max_tokens||1500);
       return {
         statusCode: 200,
-        headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+        headers: { "Content-Type": "application/json", ...cors(event) },
         body: JSON.stringify({ content: [{ text: result }] }),
       };
     }
 
     return {
       statusCode: 400,
-      headers: { "Access-Control-Allow-Origin": "*" },
+      headers: { ...cors(event) },
       body: JSON.stringify({ error: "Mode not specified" }),
     };
 
@@ -268,7 +269,7 @@ Devuelve este JSON:
     console.error("OpenAI function error:", err.message);
     return {
       statusCode: 500,
-      headers: { "Access-Control-Allow-Origin": "*" },
+      headers: { ...cors(event) },
       body: JSON.stringify({ content: [{ text: "Error: " + err.message }] }),
     };
   }
