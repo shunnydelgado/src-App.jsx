@@ -122,7 +122,7 @@ exports.handler = async function(event) {
     console.log("Daily alerts — " + new Date().toISOString());
 
     const res = await fetch(`${SUPABASE_URL}/rest/v1/clients?select=*`, {
-      headers: { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${SUPABASE_KEY}` }
+      headers: SUPABASE_KEY.startsWith("sb_") ? { "apikey": SUPABASE_KEY } : { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${SUPABASE_KEY}` }
     });
     const clients = await res.json();
     console.log(`${clients.length} clients`);
